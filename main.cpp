@@ -32,10 +32,51 @@ struct Sphere {
 	float radius;
 };
 
+struct Line {
+	Vector3 origin;
+	Vector3 diff;
+};
+
+struct Ray {
+	Vector3 origin;
+	Vector3 diff;
+};
+
+struct Segment {
+	Vector3 origin;
+	Vector3 diff;
+};
+
 //==============================================================
 // 関数の作成
 //==============================================================
  
+// 加算
+Vector3 Add(const Vector3& v1, const Vector3& v2) {
+
+	Vector3 result = {};
+
+	result.x = v1.x + v2.x;
+	result.y = v1.y + v2.y;
+	result.z = v1.z + v2.z;
+
+	return result;
+};
+
+// 減算
+Vector3 Subtract(const Vector3& v1, const Vector3& v2) {
+
+	Vector3 result = {};
+
+	result.x = v1.x - v2.x;
+	result.y = v1.y - v2.y;
+	result.z = v1.z - v2.z;
+
+	return result;
+};
+
+
+
 Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2) {
 	Matrix4x4 result = {};
 	for (int row = 0; row < 4; row++) {
@@ -202,6 +243,53 @@ void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMa
 
 		Novice::DrawLine(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(end.x), static_cast<int>(end.y), color);
 	}
+}
+
+Vector3 Project(const Vector3& v1, const Vector3& v2) {
+
+	float v2LengthSq = v2.x * v2.x + v2.y * v2.y + v2.z * v2.z;
+	if (v2LengthSq == 0.0f) {
+		return { 0.0f, 0.0f, 0.0f };  // 零ベクトルに射影しても意味がない
+	}
+
+	float dot = v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
+	float scale = dot / v2LengthSq;
+
+	return {
+		v2.x * scale,
+		v2.y * scale,
+		v2.z * scale
+	};
+
+}
+
+Vector3 ClossetPoint(const Vector3& point, const Segment& segment) {
+
+	Vector3 v = segment.diff;
+	Vector3 w = {
+		point.x - segment.origin.x,
+		point.y - segment.origin.y,
+		point.z - segment.origin.z
+	};
+
+	float vLengthSq = v.x * v.x + v.y * v.y + v.z * v.z;
+	if (vLengthSq == 0.0f) {
+		// 線分が長さ0の場合、始点を返す
+		return segment.origin;
+	}
+
+	float t = (w.x * v.x + w.y * v.y + w.z * v.z) / vLengthSq;
+
+	// tを0〜1にクランプ（線分上の点に制限）
+	if (t < 0.0f) t = 0.0f;
+	if (t > 1.0f) t = 1.0f;
+
+	return {
+		segment.origin.x + v.x * t,
+		segment.origin.y + v.y * t,
+		segment.origin.z + v.z * t
+	};
+
 }
 
 
@@ -406,8 +494,12 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	float nearClip = 0.1f;
 	float farClip = 100.0f;
 
-	// 球体
-	Sphere sphere = { {0.0f, 1.0f, 0.0f}, 1.0f };
+	Segment segment{ {-2.0f,-1.0f,0.0f},{3.0f,2.0f,2.0f} };
+	Vector3 point{ -1.5f,0.6f,0.6f };
+
+	Vector3 project = Project(Subtract(point,segment.origin),segment.diff);
+
+	Vector3 closesPoint = ClossetPoint(point, segment);
 
 	// ウィンドウの×ボタンが押されるまでループ
 	while (Novice::ProcessMessage() == 0) {
@@ -443,12 +535,22 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		// 計算した数値を関数で表示する
 	
 		DrawGrid(viewProjectionMatrix, viewportMatrix);               // グリッド描画
-		DrawSphere(sphere, viewProjectionMatrix, viewportMatrix, 0xFFFFFFFF);
+		//DrawSphere(sphere, viewProjectionMatrix, viewportMatrix, 0xFFFFFFFF);
 		
+		Sphere pointSphere{ point,0.01f };
+		Sphere closestPointSphere{ closesPoint,0.01f };
+		DrawSphere(pointSphere, viewProjectionMatrix, viewportMatrix, RED);
+		DrawSphere(closestPointSphere, viewProjectionMatrix, viewportMatrix, BLACK);
+
+
+		Vector3 start = Transform(Transform(segment.origin, viewProjectionMatrix), viewportMatrix);
+		Vector3 end = Transform(Transform(Add(segment.origin, segment.diff), viewProjectionMatrix), viewportMatrix);
+		Novice::DrawLine(int(start.x), int(start.y), int(end.x), int(end.y), WHITE);
+
+
 		ImGui::Begin("Window");
 		ImGui::DragFloat3("CameraTranslate", &cameraTranslate.x, 0.01f);
-		ImGui::DragFloat3("SphereCenter", &sphere.center.x,0.01f);
-		ImGui::DragFloat("SphereRadius", &sphere.radius, 0.01f);
+		ImGui::InputFloat3("Project", &project.x,"%.3f", ImGuiInputTextFlags_ReadOnly);
 		ImGui::End();
 
 
