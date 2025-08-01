@@ -8,6 +8,13 @@ const char kWindowTitle[] = "LC1D_10_キムラ_レオ_タイトル";
 // 4x4行列の構造体
 struct Matrix4x4 {
 	float m[4][4];
+
+	static Matrix4x4 Identity() {
+		Matrix4x4 mat;
+		for (int i = 0; i < 4; ++i) mat.m[i][i] = 1.0f;
+		return mat;
+	}
+
 };
 
 struct Vector3
@@ -22,110 +29,68 @@ struct Vector3
 // 関数の作成
 //==============================================================
 
-// X軸回転行列
-Matrix4x4 MakeRotateXMatrix(float radian) {
-
+Matrix4x4 MultiplyMatrix(const Matrix4x4& a, const Matrix4x4& b) {
 	Matrix4x4 result{};
-
-	result.m[0][0] = 1;
-	result.m[0][1] = 0;
-	result.m[0][2] = 0;
-	result.m[0][3] = 0;
-
-	result.m[1][0] = 0;
-	result.m[1][1] = std::cos(radian);
-	result.m[1][2] = std::sin(radian);
-	result.m[1][3] = 0;
-
-	result.m[2][0] = 0;
-	result.m[2][1] = -std::sin(radian);
-	result.m[2][2] = std::cos(radian);
-	result.m[2][3] = 0;
-
-	result.m[3][0] = 0;
-	result.m[3][1] = 0;
-	result.m[3][2] = 0;
-	result.m[3][3] = 1;
-
-
-	return result;
-
-}
-
-Matrix4x4 MakeRotateYMatrix(float radian) {
-
-	Matrix4x4 result{};
-
-	result.m[0][0] = std::cos(radian);
-	result.m[0][1] = 0;
-	result.m[0][2] = -std::sin(radian);
-	result.m[0][3] = 0;
-
-	result.m[1][0] = 0;
-	result.m[1][1] = 1;
-	result.m[1][2] = 0;
-	result.m[1][3] = 0;
-
-	result.m[2][0] = std::sin(radian);
-	result.m[2][1] = 0;
-	result.m[2][2] = std::cos(radian);
-	result.m[2][3] = 0;
-
-	result.m[3][0] = 0;
-	result.m[3][1] = 0;
-	result.m[3][2] = 0;
-	result.m[3][3] = 1;
-
-
-	return result;
-
-
-}
-
-Matrix4x4 MakeRotateZMatrix(float radian) {
-
-	Matrix4x4 result{};
-
-	result.m[0][0] = std::cos(radian);
-	result.m[0][1] = std::sin(radian);
-	result.m[0][2] = 0;
-	result.m[0][3] = 0;
-
-	result.m[1][0] = -std::sin(radian);
-	result.m[1][1] = std::cos(radian);
-	result.m[1][2] = 0;
-	result.m[1][3] = 0;
-
-	result.m[2][0] = 0;
-	result.m[2][1] = 0;
-	result.m[2][2] = 1;
-	result.m[2][3] = 0;
-
-	result.m[3][0] = 0;
-	result.m[3][1] = 0;
-	result.m[3][2] = 0;
-	result.m[3][3] = 1;
-
-
-	return result;
-
-
-}
-
-Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2) {
-	Matrix4x4 result{};
-	for (int row = 0; row < 4; ++row) {
-		for (int col = 0; col < 4; ++col) {
-			result.m[row][col] = 0;
+	for (int i = 0; i < 4; ++i) {         // aの行
+		for (int j = 0; j < 4; ++j) {     // bの列
 			for (int k = 0; k < 4; ++k) {
-				result.m[row][col] += m1.m[row][k] * m2.m[k][col];
+				result.m[i][j] += a.m[i][k] * b.m[k][j];
 			}
 		}
 	}
 	return result;
 }
 
+Matrix4x4 MakeAffineMatrix(const Vector3& scale, const Vector3& rotate, const Vector3& translate) {
+	// スケーリング行列
+	Matrix4x4 scaleMatrix = Matrix4x4::Identity();
+	scaleMatrix.m[0][0] = scale.x;
+	scaleMatrix.m[1][1] = scale.y;
+	scaleMatrix.m[2][2] = scale.z;
 
+	// 回転角（ラジアン）に基づく三軸回転行列
+	float cx = cosf(rotate.x);
+	float sx = sinf(rotate.x);
+	float cy = cosf(rotate.y);
+	float sy = sinf(rotate.y);
+	float cz = cosf(rotate.z);
+	float sz = sinf(rotate.z);
+
+	// X軸回転
+	Matrix4x4 rotateX = Matrix4x4::Identity();
+	rotateX.m[1][1] = cx;
+	rotateX.m[1][2] = -sx;
+	rotateX.m[2][1] = sx;
+	rotateX.m[2][2] = cx;
+
+	// Y軸回転
+	Matrix4x4 rotateY = Matrix4x4::Identity();
+	rotateY.m[0][0] = cy;
+	rotateY.m[0][2] = sy;
+	rotateY.m[2][0] = -sy;
+	rotateY.m[2][2] = cy;
+
+	// Z軸回転
+	Matrix4x4 rotateZ = Matrix4x4::Identity();
+	rotateZ.m[0][0] = cz;
+	rotateZ.m[0][1] = -sz;
+	rotateZ.m[1][0] = sz;
+	rotateZ.m[1][1] = cz;
+
+	// 平行移動行列
+	Matrix4x4 translateMatrix = Matrix4x4::Identity();
+	translateMatrix.m[0][3] = translate.x;
+	translateMatrix.m[1][3] = translate.y;
+	translateMatrix.m[2][3] = translate.z;
+
+	// 回転行列 = Z * Y * X（この順で掛ける）
+	Matrix4x4 rotationMatrix = MultiplyMatrix(rotateZ, MultiplyMatrix(rotateY, rotateX));
+
+	// アフィン変換行列 = 平行移動 * 回転 * スケーリング
+	Matrix4x4 affineMatrix = MultiplyMatrix(translateMatrix, MultiplyMatrix(rotationMatrix, scaleMatrix));
+
+	return affineMatrix;
+}
 
 static const int kColumWidth = 60;
 static const int kRowHeight = 20;
@@ -164,7 +129,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	//==============================================================
 	// 宣言と初期化
 	//==============================================================
+	Vector3 scale = { 1.2f,0.79f,-2.1f };
 	Vector3 rotate{ 0.4f,1.43f,-0.8f };
+	Vector3 translate{ 2.7f,-4.15f,1.57f };
 	
 	// ウィンドウの×ボタンが押されるまでループ
 	while (Novice::ProcessMessage() == 0) {
@@ -179,11 +146,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		/// ↓更新処理ここから
 		///
 
+		
+		Matrix4x4 worldMatrix = MakeAffineMatrix(scale, rotate, translate);
+
 		// 作った関数に数値を代入する
-		Matrix4x4 rotateXMatrix = MakeRotateXMatrix(rotate.x);
-		Matrix4x4 rotateYMatrix = MakeRotateYMatrix(rotate.y);
-		Matrix4x4 rotateZMatrix = MakeRotateZMatrix(rotate.z);
-		Matrix4x4 rotateXYZMatrix = Multiply(rotateXMatrix, Multiply(rotateYMatrix, rotateZMatrix));
+		
 
 		///
 		/// ↑更新処理ここまで
@@ -194,10 +161,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		///
 
 		// 計算した数値を関数で表示する
-		MatrixScreenPrintf(0, 0, rotateXMatrix, "rotateXMatrix");
-		MatrixScreenPrintf(0, kRowHeight * 5, rotateYMatrix, "rotateYMatrix");
-		MatrixScreenPrintf(0, kRowHeight * 5 * 2, rotateZMatrix, "rotateZMatrix");
-		MatrixScreenPrintf(0, kRowHeight * 5 * 3, rotateXYZMatrix, "rotateXYZMatrix");
+		MatrixScreenPrintf(0, 0, worldMatrix, "worldMatrix");
 		
 		
 
