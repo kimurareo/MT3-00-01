@@ -1,7 +1,7 @@
 #include <Novice.h>
 #include <math.h>
 #include <cmath>
-
+#include <cstdio>
 
 const char kWindowTitle[] = "LC1D_10_キムラ_レオ_タイトル";
 
@@ -29,91 +29,66 @@ struct Vector3
 // 関数の作成
 //==============================================================
 
-Matrix4x4 MultiplyMatrix(const Matrix4x4& a, const Matrix4x4& b) {
-	Matrix4x4 result{};
-	for (int i = 0; i < 4; ++i) {         // aの行
-		for (int j = 0; j < 4; ++j) {     // bの列
-			for (int k = 0; k < 4; ++k) {
-				result.m[i][j] += a.m[i][k] * b.m[k][j];
-			}
-		}
-	}
+// 透視投影行列
+Matrix4x4 MakePerspectiFovMatrix(float fovY, float aspectRatio, float nearClip, float farClip) {
+
+	Matrix4x4 result = {};
+
+	float f = 1.0f / tanf(fovY * 0.5f);
+
+	result.m[0][0] = f / aspectRatio;
+	result.m[1][1] = f;
+	result.m[2][2] = farClip / (farClip - nearClip);
+	result.m[2][3] = 1.0f;
+	result.m[3][2] = (-nearClip * farClip) / (farClip - nearClip);
+	result.m[3][3] = 0.0f;
+
+	return result;
+
+}
+
+// 正射影行列
+Matrix4x4 MakeOrthographicMatrix(float left, float top, float right, float bottom, float nearClip, float farClip) {
+
+	Matrix4x4 result = {};
+
+	result.m[0][0] = 2.0f / (right - left);
+	result.m[1][1] = 2.0f / (top - bottom);
+	result.m[2][2] = 1.0f / (farClip - nearClip);
+	result.m[3][0] = (left + right) / (left - right);
+	result.m[3][1] = (top + bottom) / (bottom - top);
+	result.m[3][2] = nearClip / (nearClip - farClip);
+	result.m[3][3] = 1.0f;
+
 	return result;
 }
 
-Matrix4x4 MakeAffineMatrix(const Vector3& scale, const Vector3& rotate, const Vector3& translate) {
-	// スケーリング行列
-	Matrix4x4 scaleMatrix = Matrix4x4::Identity();
-	scaleMatrix.m[0][0] = scale.x;
-	scaleMatrix.m[1][1] = scale.y;
-	scaleMatrix.m[2][2] = scale.z;
+// ビューポート変換行列
+Matrix4x4 MakeViewPortMatrix(float left, float top, float width, float height, float minDepth, float maxDepth) {
 
-	// 回転角（ラジアン）に基づく三軸回転行列
-	float cx = cosf(rotate.x);
-	float sx = sinf(rotate.x);
-	float cy = cosf(rotate.y);
-	float sy = sinf(rotate.y);
-	float cz = cosf(rotate.z);
-	float sz = sinf(rotate.z);
+	Matrix4x4 result = {};
 
-	// X軸回転
-	Matrix4x4 rotateX = Matrix4x4::Identity();
-	rotateX.m[1][1] = cx;
-	rotateX.m[1][2] = -sx;
-	rotateX.m[2][1] = sx;
-	rotateX.m[2][2] = cx;
+	result.m[0][0] = width / 2.0f;
+	result.m[1][1] = -height / 2.0f;  // Y軸の反転に注意
+	result.m[2][2] = maxDepth - minDepth;
+	result.m[3][0] = left + width / 2.0f;
+	result.m[3][1] = top + height / 2.0f;
+	result.m[3][2] = minDepth;
+	result.m[3][3] = 1.0f;
 
-	// Y軸回転
-	Matrix4x4 rotateY = Matrix4x4::Identity();
-	rotateY.m[0][0] = cy;
-	rotateY.m[0][2] = sy;
-	rotateY.m[2][0] = -sy;
-	rotateY.m[2][2] = cy;
+	return result;
 
-	// Z軸回転
-	Matrix4x4 rotateZ = Matrix4x4::Identity();
-	rotateZ.m[0][0] = cz;
-	rotateZ.m[0][1] = -sz;
-	rotateZ.m[1][0] = sz;
-	rotateZ.m[1][1] = cz;
-
-	// 平行移動行列
-	Matrix4x4 translateMatrix = Matrix4x4::Identity();
-	translateMatrix.m[0][3] = translate.x;
-	translateMatrix.m[1][3] = translate.y;
-	translateMatrix.m[2][3] = translate.z;
-
-	// 回転行列 = Z * Y * X（この順で掛ける）
-	Matrix4x4 rotationMatrix = MultiplyMatrix(rotateZ, MultiplyMatrix(rotateY, rotateX));
-
-	// アフィン変換行列 = 平行移動 * 回転 * スケーリング
-	Matrix4x4 affineMatrix = MultiplyMatrix(translateMatrix, MultiplyMatrix(rotationMatrix, scaleMatrix));
-
-	return affineMatrix;
 }
-
-static const int kColumWidth = 60;
-static const int kRowHeight = 20;
-
 
 
 void MatrixScreenPrintf(int x, int y, const Matrix4x4& matrix, const char* label) {
-
-	Novice::ScreenPrintf(x, y, "%s", label);
-
+	printf("[%s] at (%d, %d):\n", label, x, y);
 	for (int row = 0; row < 4; ++row) {
-
-		for (int column = 0; column < 4; ++column) {
-
-			Novice::ScreenPrintf(
-				x + column * kColumWidth, (y + row * kRowHeight) + 20, "%6.02f", matrix.m[row][column]
-			);
-
-		}
-
+		printf("  | %7.3f %7.3f %7.3f %7.3f |\n",
+			matrix.m[row][0], matrix.m[row][1], matrix.m[row][2], matrix.m[row][3]);
 	}
-
 }
+
 
 
 // Windowsアプリでのエントリーポイント(main関数)
@@ -129,9 +104,12 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	//==============================================================
 	// 宣言と初期化
 	//==============================================================
-	Vector3 scale = { 1.2f,0.79f,-2.1f };
-	Vector3 rotate{ 0.4f,1.43f,-0.8f };
-	Vector3 translate{ 2.7f,-4.15f,1.57f };
+	Matrix4x4 orthographicMatrix = MakeOrthographicMatrix(-160.0f, 160.0f, 200.0f, 300.0f, 0.0f, 1000.0f);
+
+	Matrix4x4 prespedtiveFovMatrix = MakePerspectiFovMatrix(0.63f, 1.33f, 0.1f, 1000.0f);
+
+	Matrix4x4 viewportMatrix = MakeViewPortMatrix(100.0f, 200.0f, 600.0f, 300.0f, 0.0f, 1.0f);
+
 	
 	// ウィンドウの×ボタンが押されるまでループ
 	while (Novice::ProcessMessage() == 0) {
@@ -147,10 +125,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		///
 
 		
-		Matrix4x4 worldMatrix = MakeAffineMatrix(scale, rotate, translate);
-
-		// 作った関数に数値を代入する
 		
+		// 作った関数に数値を代入する
+		/*Matrix4x4 orthographicMatrix = MakeOrthographicMatrix(-160.0f, 160.0f, 200.0f, 300.0f, 0.0f, 1000.0f);
+
+		Matrix4x4 prespedtiveFovMatrix = MakePerspectiFovMatrix(0.63f, 1.33f, 0.1f, 1000.0f);
+
+		Matrix4x4 viewportMatrix = MakeViewPortMatrix(100.0f, 200.0f, 600.0f, 300.0f, 0.0f, 1.0f);*/
 
 		///
 		/// ↑更新処理ここまで
@@ -161,8 +142,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		///
 
 		// 計算した数値を関数で表示する
-		MatrixScreenPrintf(0, 0, worldMatrix, "worldMatrix");
-		
+		MatrixScreenPrintf(0, 0, orthographicMatrix, "orthographicMatrix");
+		MatrixScreenPrintf(0, 100, prespedtiveFovMatrix, "prespedtiveFovMatrix");
+		MatrixScreenPrintf(0, 200, viewportMatrix, "viewportMatrix");
 		
 
 
