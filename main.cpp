@@ -17,6 +17,8 @@ struct Matrix4x4 {
 
 };
 
+
+
 struct Vector3
 {
 	float x;
@@ -24,93 +26,22 @@ struct Vector3
 	float z;
 };
 
+struct Sphere {
+	Vector3 center;
+	float radius;
+};
 
 //==============================================================
 // 関数の作成
 //==============================================================
-
-Vector3 Cross(const Vector3& v1, const Vector3& v2) {
-	return {
-		v1.y * v2.z - v1.z * v2.y,
-		v1.z * v2.x - v1.x * v2.z,
-		v1.x * v2.y - v1.y * v2.x
-	};
-}
-
-Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2) {
-	Matrix4x4 result = {};
-	for (int row = 0; row < 4; row++) {
-		for (int col = 0; col < 4; col++) {
-			result.m[row][col] =
-				m1.m[row][0] * m2.m[0][col] +
-				m1.m[row][1] * m2.m[1][col] +
-				m1.m[row][2] * m2.m[2][col] +
-				m1.m[row][3] * m2.m[3][col];
-		}
-	}
-	return result;
-}
-
-
-Matrix4x4 MakeAffineMatrix(Vector3 scale, Vector3 rotate, Vector3 translate) {
-	Matrix4x4 result = {};
-
-	// 回転（Z→X→Yの順）
-	float cosX = cosf(rotate.x), sinX = sinf(rotate.x);
-	float cosY = cosf(rotate.y), sinY = sinf(rotate.y);
-	float cosZ = cosf(rotate.z), sinZ = sinf(rotate.z);
-
-	Matrix4x4 rotX = {
-		1,     0,      0,    0,
-		0,  cosX,  sinX,    0,
-		0, -sinX,  cosX,    0,
-		0,     0,     0,    1
-	};
-
-	Matrix4x4 rotY = {
-		cosY,  0, -sinY, 0,
-		   0,  1,     0, 0,
-		sinY,  0,  cosY, 0,
-		   0,  0,     0, 1
-	};
-
-	Matrix4x4 rotZ = {
-		cosZ, sinZ, 0, 0,
-	   -sinZ, cosZ, 0, 0,
-		   0,    0, 1, 0,
-		   0,    0, 0, 1
-	};
-
-	Matrix4x4 rotation = Multiply(rotZ, Multiply(rotX, rotY));
-
-	// スケーリング
-	Matrix4x4 scaling = {
-		scale.x, 0,       0,       0,
-		0,       scale.y, 0,       0,
-		0,       0,       scale.z, 0,
-		0,       0,       0,       1
-	};
-
-	// 平行移動
-	Matrix4x4 translation = {
-		1, 0, 0, 0,
-		0, 1, 0, 0,
-		0, 0, 1, 0,
-		translate.x, translate.y, translate.z, 1
-	};
-
-	// 合成
-	result = Multiply(scaling, rotation);
-	result = Multiply(result, translation);
-	return result;
-}
-
+ 
 Vector3 Transform(const Vector3& v, const Matrix4x4& m) {
 	float x = v.x * m.m[0][0] + v.y * m.m[1][0] + v.z * m.m[2][0] + m.m[3][0];
 	float y = v.x * m.m[0][1] + v.y * m.m[1][1] + v.z * m.m[2][1] + m.m[3][1];
 	float z = v.x * m.m[0][2] + v.y * m.m[1][2] + v.z * m.m[2][2] + m.m[3][2];
 	float w = v.x * m.m[0][3] + v.y * m.m[1][3] + v.z * m.m[2][3] + m.m[3][3];
 
+	// 透視除算（wが0でない場合）
 	if (w != 0.0f) {
 		x /= w;
 		y /= w;
@@ -120,77 +51,109 @@ Vector3 Transform(const Vector3& v, const Matrix4x4& m) {
 	return { x, y, z };
 }
 
-Matrix4x4 Inverse(const Matrix4x4& m) {
+Matrix4x4 MakeViewPortMatrix(float left, float top, float width, float height, float minDepth, float maxDepth) {
 	Matrix4x4 result = {};
 
-	// 転置（回転部分）
-	for (int row = 0; row < 3; ++row) {
-		for (int col = 0; col < 3; ++col) {
-			result.m[row][col] = m.m[col][row];
+	// X軸はNDCの[-1,1]をスクリーンの[left, left+width]に変換
+	result.m[0][0] = width / 2.0f;
+	result.m[3][0] = left + width / 2.0f;
+
+	// Y軸はNDCの[-1,1]をスクリーンの[top, top+height]に変換、Yは反転
+	result.m[1][1] = -height / 2.0f;
+	result.m[3][1] = top + height / 2.0f;
+
+	// Z軸はNDCの[0,1]を[ minDepth, maxDepth ]に変換
+	result.m[2][2] = maxDepth - minDepth;
+	result.m[3][2] = minDepth;
+
+	// 同次座標のための設定
+	result.m[3][3] = 1.0f;
+
+	return result;
+}
+
+
+// ウィンドウサイズ
+const int windowWidth = 1280;
+const int windowHeight = 720;
+
+// ビューポート行列を作る（左上原点で高さは反転）
+Matrix4x4 viewportMatrix = MakeViewPortMatrix(
+	0,               // left
+	0,               // top
+	(float)windowWidth,   // width
+	(float)windowHeight,  // height
+	0.0f,            // minDepth
+	1.0f             // maxDepth
+);
+
+
+void DrawSphere(const Sphere& sphere, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& vpMatrix, uint32_t color) {
+
+	const int kSegmentCount = 36;
+	const float kTwoPi = 2.0f * 3.14159265f;
+
+	for (int axis = 0; axis < 3; ++axis) {
+		for (int i = 0; i < kSegmentCount; ++i) {
+			float theta1 = kTwoPi * i / kSegmentCount;
+			float theta2 = kTwoPi * (i + 1) / kSegmentCount;
+
+			Vector3 p1 = {};
+			Vector3 p2 = {};
+
+			// 各軸ごとに円を定義（XY平面、YZ平面、XZ平面）
+			switch (axis) {
+			case 0: // XY平面
+				p1 = { sphere.center.x + cosf(theta1) * sphere.radius, sphere.center.y + sinf(theta1) * sphere.radius, sphere.center.z };
+				p2 = { sphere.center.x + cosf(theta2) * sphere.radius, sphere.center.y + sinf(theta2) * sphere.radius, sphere.center.z };
+				break;
+			case 1: // YZ平面
+				p1 = { sphere.center.x, sphere.center.y + cosf(theta1) * sphere.radius, sphere.center.z + sinf(theta1) * sphere.radius };
+				p2 = { sphere.center.x, sphere.center.y + cosf(theta2) * sphere.radius, sphere.center.z + sinf(theta2) * sphere.radius };
+				break;
+			case 2: // XZ平面
+				p1 = { sphere.center.x + cosf(theta1) * sphere.radius, sphere.center.y, sphere.center.z + sinf(theta1) * sphere.radius };
+				p2 = { sphere.center.x + cosf(theta2) * sphere.radius, sphere.center.y, sphere.center.z + sinf(theta2) * sphere.radius };
+				break;
+			}
+
+			// ワールド→スクリーン座標変換
+			Vector3 screenP1 = Transform(Transform(p1, viewProjectionMatrix), vpMatrix);
+			Vector3 screenP2 = Transform(Transform(p2, viewProjectionMatrix), vpMatrix);
+
+			Novice::DrawLine(int(screenP1.x), int(screenP1.y), int(screenP2.x), int(screenP2.y), color);
 		}
 	}
 
-	// 平行移動の逆
-	result.m[3][0] = -(m.m[3][0] * result.m[0][0] + m.m[3][1] * result.m[1][0] + m.m[3][2] * result.m[2][0]);
-	result.m[3][1] = -(m.m[3][0] * result.m[0][1] + m.m[3][1] * result.m[1][1] + m.m[3][2] * result.m[2][1]);
-	result.m[3][2] = -(m.m[3][0] * result.m[0][2] + m.m[3][1] * result.m[1][2] + m.m[3][2] * result.m[2][2]);
-	result.m[3][3] = 1.0f;
-
-	return result;
-}
-
-// 透視投影行列
-Matrix4x4 MakePerspectiFovMatrix(float fovY, float aspectRatio, float nearClip, float farClip) {
-
-	Matrix4x4 result = {};
-
-	float f = 1.0f / tanf(fovY * 0.5f);
-
-	result.m[0][0] = f / aspectRatio;
-	result.m[1][1] = f;
-	result.m[2][2] = farClip / (farClip - nearClip);
-	result.m[2][3] = 1.0f;
-	result.m[3][2] = (-nearClip * farClip) / (farClip - nearClip);
-	result.m[3][3] = 0.0f;
-
-	return result;
 
 }
 
-// 正射影行列
-Matrix4x4 MakeOrthographicMatrix(float left, float top, float right, float bottom, float nearClip, float farClip) {
+void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& vpMatrix) {
 
-	Matrix4x4 result = {};
+	const int kGridHalfSize = 10;
 
-	result.m[0][0] = 2.0f / (right - left);
-	result.m[1][1] = 2.0f / (top - bottom);
-	result.m[2][2] = 1.0f / (farClip - nearClip);
-	result.m[3][0] = (left + right) / (left - right);
-	result.m[3][1] = (top + bottom) / (bottom - top);
-	result.m[3][2] = nearClip / (nearClip - farClip);
-	result.m[3][3] = 1.0f;
+	for (int i = -kGridHalfSize; i <= kGridHalfSize; ++i) {
+		// 線の始点と終点（Z軸方向のライン）
+		Vector3 startX = { float(i), 0.0f, float(-kGridHalfSize) };
+		Vector3 endX = { float(i), 0.0f, float(kGridHalfSize) };
 
-	return result;
-}
+		// 線の始点と終点（X軸方向のライン）
+		Vector3 startZ = { float(-kGridHalfSize), 0.0f, float(i) };
+		Vector3 endZ = { float(kGridHalfSize),  0.0f, float(i) };
 
-// ビューポート変換行列
-Matrix4x4 MakeViewPortMatrix(float left, float top, float width, float height, float minDepth, float maxDepth) {
+		// 変換 → スクリーン座標へ
+		Vector3 sX = Transform(Transform(startX, viewProjectionMatrix), vpMatrix);
+		Vector3 eX = Transform(Transform(endX, viewProjectionMatrix), vpMatrix);
+		Vector3 sZ = Transform(Transform(startZ, viewProjectionMatrix), vpMatrix);
+		Vector3 eZ = Transform(Transform(endZ, viewProjectionMatrix), vpMatrix);
 
-	Matrix4x4 result = {};
+		uint32_t color = (i == 0) ? 0xFF0000FF : 0xFFAAAAAA; // 原点の線は青、それ以外はグレー
 
-	result.m[0][0] = width / 2.0f;
-	result.m[1][1] = -height / 2.0f;  // Y軸の反転に注意
-	result.m[2][2] = maxDepth - minDepth;
-	result.m[3][0] = left + width / 2.0f;
-	result.m[3][1] = top + height / 2.0f;
-	result.m[3][2] = minDepth;
-	result.m[3][3] = 1.0f;
-
-	return result;
+		Novice::DrawLine(int(sX.x), int(sX.y), int(eX.x), int(eX.y), color); // Z軸線
+		Novice::DrawLine(int(sZ.x), int(sZ.y), int(eZ.x), int(eZ.y), color); // X軸線
+	}
 
 }
-
- 
 
 static const int kColumWidth = 60;
 static const int kRowHeight = 20;
@@ -231,35 +194,14 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	// 宣言と初期化
 	//==============================================================
 	
-	const int windowWidth = 1280;
-	const int windowHeight = 720;
-
-
-	// カメラの位置
-	Vector3 cameraPosition = { 0.0f, 0.0f, -5.0f }; // 例えばZ方向に引いた位置
-
-	// カメラの回転（未使用ならゼロでOK）
-	Vector3 cameraRotate = { 0.0f, 0.0f, 0.0f };
+	Vector3 cameraTranslate{ 0.0f,1.9f,-6.49f };
+	Vector3 cameraRotate{ 0.36f,0.0f,0.0f };
 
 	// スケーリングは1（カメラにはスケーリング不要）
 	Vector3 scale = { 1.0f, 1.0f, 1.0f };
 
-	// カメラ行列（ワールド空間上でのカメラの変換）
-	Matrix4x4 cameraMatrix = MakeAffineMatrix(scale, cameraRotate, cameraPosition);
-
-	// ビュー行列（カメラ行列の逆行列）
-	Matrix4x4 viewMatrix = Inverse(cameraMatrix);
-
-	float fovY = 0.45f;                              // 縦方向の視野角（ラジアン）
-	float aspect = float(windowWidth) / float(windowHeight);  // アスペクト比
-	float nearClip = 0.1f;                           // ニアクリップ面
-	float farClip = 100.0f;                          // ファークリップ面
-
-	Matrix4x4 projectionMatrix = MakePerspectiFovMatrix(fovY, aspect, nearClip, farClip);
-
-	// 回転と移動（WS/ADキー用）
-	Vector3 rotate{};
-	Vector3 translate{};
+	// 球体
+	Sphere sphere = { {0.0f, 1.0f, 0.0f}, 1.0f };
 
 	// ウィンドウの×ボタンが押されるまでループ
 	while (Novice::ProcessMessage() == 0) {
@@ -273,41 +215,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		///
 		/// ↓更新処理ここから
 		///
-		/// 
-		// Z軸方向に前進・後退（W/Sキー）
-		if (keys[DIK_W]) translate.z += 0.1f;
-		if (keys[DIK_S]) translate.z -= 0.1f;
-		if (keys[DIK_A]) translate.x -= 0.1f;
-		if (keys[DIK_D]) translate.x += 0.1f;
-
-		rotate.y += 0.05f;
 		
-
-		// 各種行列の構成
-		Matrix4x4 worldMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, rotate, translate);
-		cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }, cameraPosition);
-		viewMatrix = Inverse(cameraMatrix);
-		projectionMatrix = MakePerspectiFovMatrix(0.45f, float(windowWidth) / float(windowHeight), 0.1f, 100.0f);
-
-		Matrix4x4 worldViewProjectionMatrix = Multiply(worldMatrix, Multiply(viewMatrix, projectionMatrix));
-		Matrix4x4 viewportMatrix = MakeViewPortMatrix(0, 0, float(windowWidth), float(windowHeight), 0.0f, 1.0f);
-
-		Vector3 localVertices[3] = {
-			{0.0f, 1.0f, 0.0f},
-			{-1.0f, -1.0f, 0.0f},
-			{1.0f, -1.0f, 0.0f}
-		};
-
-		Vector3 screenVertices[3];
-
-		for (uint32_t i = 0; i < 3; i++) {
-			Vector3 ndcVertex = Transform(localVertices[i], worldViewProjectionMatrix);
-			screenVertices[i] = Transform(ndcVertex, viewportMatrix);
-		}
-
-		
-
-
 		
 		///
 		/// ↑更新処理ここまで
@@ -319,13 +227,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
 		// 計算した数値を関数で表示する
 	
-		// 三角形描画
-		Novice::DrawTriangle(
-			int(screenVertices[0].x), int(screenVertices[0].y),
-			int(screenVertices[1].x), int(screenVertices[1].y),
-			int(screenVertices[2].x), int(screenVertices[2].y),
-			RED, kFillModeSolid
-		);
+		DrawGrid(viewProjectionMatrix, viewportMatrix);               // グリッド描画
+		DrawSphere(sphere, viewProjectionMatrix, viewportMatrix, 0xFFFFFFFF);
+		
 
 
 
