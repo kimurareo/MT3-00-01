@@ -81,12 +81,27 @@ Matrix4x4 MakeViewPortMatrix(float left, float top, float width, float height, f
 }
 
 
+static const int kColumWidth = 60;
+static const int kRowHeight = 20;
+
+
+
 void MatrixScreenPrintf(int x, int y, const Matrix4x4& matrix, const char* label) {
-	printf("[%s] at (%d, %d):\n", label, x, y);
+
+	Novice::ScreenPrintf(x, y, "%s", label);
+
 	for (int row = 0; row < 4; ++row) {
-		printf("  | %7.3f %7.3f %7.3f %7.3f |\n",
-			matrix.m[row][0], matrix.m[row][1], matrix.m[row][2], matrix.m[row][3]);
+
+		for (int column = 0; column < 4; ++column) {
+
+			Novice::ScreenPrintf(
+				x + column * kColumWidth, (y + row * kRowHeight) + 20, "%6.02f", matrix.m[row][column]
+			);
+
+		}
+
 	}
+
 }
 
 
@@ -143,8 +158,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
 		// 計算した数値を関数で表示する
 		MatrixScreenPrintf(0, 0, orthographicMatrix, "orthographicMatrix");
-		MatrixScreenPrintf(0, 100, prespedtiveFovMatrix, "prespedtiveFovMatrix");
-		MatrixScreenPrintf(0, 200, viewportMatrix, "viewportMatrix");
+		MatrixScreenPrintf(0, kRowHeight * 5, prespedtiveFovMatrix, "prespedtiveFovMatrix");
+		MatrixScreenPrintf(0, kRowHeight * 10, viewportMatrix, "viewportMatrix");
 		
 
 
