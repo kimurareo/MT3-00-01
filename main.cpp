@@ -29,55 +29,114 @@ struct Vector3
 // 関数の作成
 //==============================================================
 
-// 透視投影行列
-Matrix4x4 MakePerspectiFovMatrix(float fovY, float aspectRatio, float nearClip, float farClip) {
-
-	Matrix4x4 result = {};
-
-	float f = 1.0f / tanf(fovY * 0.5f);
-
-	result.m[0][0] = f / aspectRatio;
-	result.m[1][1] = f;
-	result.m[2][2] = farClip / (farClip - nearClip);
-	result.m[2][3] = 1.0f;
-	result.m[3][2] = (-nearClip * farClip) / (farClip - nearClip);
-	result.m[3][3] = 0.0f;
-
-	return result;
-
+Vector3 Cross(const Vector3& v1, const Vector3& v2) {
+	return {
+		v1.y * v2.z - v1.z * v2.y,
+		v1.z * v2.x - v1.x * v2.z,
+		v1.x * v2.y - v1.y * v2.x
+	};
 }
 
-// 正射影行列
-Matrix4x4 MakeOrthographicMatrix(float left, float top, float right, float bottom, float nearClip, float farClip) {
-
+Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2) {
 	Matrix4x4 result = {};
-
-	result.m[0][0] = 2.0f / (right - left);
-	result.m[1][1] = 2.0f / (top - bottom);
-	result.m[2][2] = 1.0f / (farClip - nearClip);
-	result.m[3][0] = (left + right) / (left - right);
-	result.m[3][1] = (top + bottom) / (bottom - top);
-	result.m[3][2] = nearClip / (nearClip - farClip);
-	result.m[3][3] = 1.0f;
-
+	for (int row = 0; row < 4; row++) {
+		for (int col = 0; col < 4; col++) {
+			result.m[row][col] =
+				m1.m[row][0] * m2.m[0][col] +
+				m1.m[row][1] * m2.m[1][col] +
+				m1.m[row][2] * m2.m[2][col] +
+				m1.m[row][3] * m2.m[3][col];
+		}
+	}
 	return result;
 }
 
-// ビューポート変換行列
-Matrix4x4 MakeViewPortMatrix(float left, float top, float width, float height, float minDepth, float maxDepth) {
 
+Matrix4x4 MakeAffineMatrix(Vector3 scale, Vector3 rotate, Vector3 translate) {
 	Matrix4x4 result = {};
 
-	result.m[0][0] = width / 2.0f;
-	result.m[1][1] = -height / 2.0f;  // Y軸の反転に注意
-	result.m[2][2] = maxDepth - minDepth;
-	result.m[3][0] = left + width / 2.0f;
-	result.m[3][1] = top + height / 2.0f;
-	result.m[3][2] = minDepth;
+	// 回転（Z→X→Yの順）
+	float cosX = cosf(rotate.x), sinX = sinf(rotate.x);
+	float cosY = cosf(rotate.y), sinY = sinf(rotate.y);
+	float cosZ = cosf(rotate.z), sinZ = sinf(rotate.z);
+
+	Matrix4x4 rotX = {
+		1,     0,      0,    0,
+		0,  cosX,  sinX,    0,
+		0, -sinX,  cosX,    0,
+		0,     0,     0,    1
+	};
+
+	Matrix4x4 rotY = {
+		cosY,  0, -sinY, 0,
+		   0,  1,     0, 0,
+		sinY,  0,  cosY, 0,
+		   0,  0,     0, 1
+	};
+
+	Matrix4x4 rotZ = {
+		cosZ, sinZ, 0, 0,
+	   -sinZ, cosZ, 0, 0,
+		   0,    0, 1, 0,
+		   0,    0, 0, 1
+	};
+
+	Matrix4x4 rotation = Multiply(rotZ, Multiply(rotX, rotY));
+
+	// スケーリング
+	Matrix4x4 scaling = {
+		scale.x, 0,       0,       0,
+		0,       scale.y, 0,       0,
+		0,       0,       scale.z, 0,
+		0,       0,       0,       1
+	};
+
+	// 平行移動
+	Matrix4x4 translation = {
+		1, 0, 0, 0,
+		0, 1, 0, 0,
+		0, 0, 1, 0,
+		translate.x, translate.y, translate.z, 1
+	};
+
+	// 合成
+	result = Multiply(scaling, rotation);
+	result = Multiply(result, translation);
+	return result;
+}
+
+Vector3 Transform(const Vector3& v, const Matrix4x4& m) {
+	float x = v.x * m.m[0][0] + v.y * m.m[1][0] + v.z * m.m[2][0] + m.m[3][0];
+	float y = v.x * m.m[0][1] + v.y * m.m[1][1] + v.z * m.m[2][1] + m.m[3][1];
+	float z = v.x * m.m[0][2] + v.y * m.m[1][2] + v.z * m.m[2][2] + m.m[3][2];
+	float w = v.x * m.m[0][3] + v.y * m.m[1][3] + v.z * m.m[2][3] + m.m[3][3];
+
+	if (w != 0.0f) {
+		x /= w;
+		y /= w;
+		z /= w;
+	}
+
+	return { x, y, z };
+}
+
+Matrix4x4 Inverse(const Matrix4x4& m) {
+	Matrix4x4 result = {};
+
+	// 転置（回転部分）
+	for (int row = 0; row < 3; ++row) {
+		for (int col = 0; col < 3; ++col) {
+			result.m[row][col] = m.m[col][row];
+		}
+	}
+
+	// 平行移動の逆
+	result.m[3][0] = -(m.m[3][0] * result.m[0][0] + m.m[3][1] * result.m[1][0] + m.m[3][2] * result.m[2][0]);
+	result.m[3][1] = -(m.m[3][0] * result.m[0][1] + m.m[3][1] * result.m[1][1] + m.m[3][2] * result.m[2][1]);
+	result.m[3][2] = -(m.m[3][0] * result.m[0][2] + m.m[3][1] * result.m[1][2] + m.m[3][2] * result.m[2][2]);
 	result.m[3][3] = 1.0f;
 
 	return result;
-
 }
 
 
@@ -119,12 +178,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	//==============================================================
 	// 宣言と初期化
 	//==============================================================
-	Matrix4x4 orthographicMatrix = MakeOrthographicMatrix(-160.0f, 160.0f, 200.0f, 300.0f, 0.0f, 1000.0f);
-
-	Matrix4x4 prespedtiveFovMatrix = MakePerspectiFovMatrix(0.63f, 1.33f, 0.1f, 1000.0f);
-
-	Matrix4x4 viewportMatrix = MakeViewPortMatrix(100.0f, 200.0f, 600.0f, 300.0f, 0.0f, 1.0f);
-
+	
 	
 	// ウィンドウの×ボタンが押されるまでループ
 	while (Novice::ProcessMessage() == 0) {
@@ -138,16 +192,44 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		///
 		/// ↓更新処理ここから
 		///
+		// 回転と移動（WS/ADキー用）
+		Vector3 rotate{};
+		Vector3 translate{};
+
+		// 各種行列の構成
+		Matrix4x4 worldMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, rotate, translate);
+		Matrix4x4 cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }, cameraPosition);
+		Matrix4x4 viewMatrix = Inverse(cameraMatrix);
+		Matrix4x4 projectionMatrix = MakePerspectiFovMatrix(0.45f, float(windowWidth) / float(windowHeight), 0.1f, 100.0f);
+
+		Matrix4x4 worldViewProjectionMatrix = Multiply(worldMatrix, Multiply(viewMatrix, projectionMatrix));
+		Matrix4x4 viewportMatrix = MakeViewPortMatrix(0, 0, float(windowWidth), float(windowHeight), 0.0f, 1.0f);
+
+		Vector3 localVertices[3] = {
+			{0.0f, 1.0f, 0.0f},
+			{-1.0f, -1.0f, 0.0f},
+			{1.0f, -1.0f, 0.0f}
+		};
+
+		Vector3 screenVertices[3];
+
+		for (uint32_t i = 0; i < 3; i++) {
+			Vector3 ndcVertex = Transform(localVertices[i], worldViewProjectionMatrix);
+			screenVertices[i] = Transform(ndcVertex, viewportMatrix);
+		}
+
+		// 三角形描画
+		Novice::DrawTriangle(
+			int(screenVertices[0].x), int(screenVertices[0].y),
+			int(screenVertices[1].x), int(screenVertices[1].y),
+			int(screenVertices[2].x), int(screenVertices[2].y),
+			RED, kFillModeSolid
+		);
 
 		
 		
 		// 作った関数に数値を代入する
-		/*Matrix4x4 orthographicMatrix = MakeOrthographicMatrix(-160.0f, 160.0f, 200.0f, 300.0f, 0.0f, 1000.0f);
-
-		Matrix4x4 prespedtiveFovMatrix = MakePerspectiFovMatrix(0.63f, 1.33f, 0.1f, 1000.0f);
-
-		Matrix4x4 viewportMatrix = MakeViewPortMatrix(100.0f, 200.0f, 600.0f, 300.0f, 0.0f, 1.0f);*/
-
+		
 		///
 		/// ↑更新処理ここまで
 		///
@@ -157,10 +239,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		///
 
 		// 計算した数値を関数で表示する
-		MatrixScreenPrintf(0, 0, orthographicMatrix, "orthographicMatrix");
-		MatrixScreenPrintf(0, kRowHeight * 5, prespedtiveFovMatrix, "prespedtiveFovMatrix");
-		MatrixScreenPrintf(0, kRowHeight * 10, viewportMatrix, "viewportMatrix");
-		
+	
 
 
 		///
