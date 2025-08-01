@@ -36,6 +36,21 @@ struct Sphere {
 // 関数の作成
 //==============================================================
  
+Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2) {
+	Matrix4x4 result = {};
+	for (int row = 0; row < 4; row++) {
+		for (int col = 0; col < 4; col++) {
+			result.m[row][col] =
+				m1.m[row][0] * m2.m[0][col] +
+				m1.m[row][1] * m2.m[1][col] +
+				m1.m[row][2] * m2.m[2][col] +
+				m1.m[row][3] * m2.m[3][col];
+		}
+	}
+	return result;
+}
+
+
 Vector3 Transform(const Vector3& v, const Matrix4x4& m) {
 	float x = v.x * m.m[0][0] + v.y * m.m[1][0] + v.z * m.m[2][0] + m.m[3][0];
 	float y = v.x * m.m[0][1] + v.y * m.m[1][1] + v.z * m.m[2][1] + m.m[3][1];
@@ -78,15 +93,6 @@ Matrix4x4 MakeViewPortMatrix(float left, float top, float width, float height, f
 const int windowWidth = 1280;
 const int windowHeight = 720;
 
-// ビューポート行列を作る（左上原点で高さは反転）
-Matrix4x4 viewportMatrix = MakeViewPortMatrix(
-	0,               // left
-	0,               // top
-	(float)windowWidth,   // width
-	(float)windowHeight,  // height
-	0.0f,            // minDepth
-	1.0f             // maxDepth
-);
 
 
 // Sphereを描画
@@ -149,6 +155,65 @@ void DrawSphere(const Sphere& sphere, const Matrix4x4& viewProjectionMatrix, con
 		}
 	}
 }
+
+// Gridを描画
+void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix) {
+
+	// Gridの半分の幅
+	const float kGridHalfWidth = 2.0f;
+	// 分割数
+	const uint32_t kSubdivision = 10;
+	// 1つ分の長さ
+	const float kGridEvery = (kGridHalfWidth * 2.0f) / float(kSubdivision);
+	// 奥から手前に引く
+	for (uint32_t xIndex = 0; xIndex <= kSubdivision; ++xIndex) {
+
+		// 上の情報を使いワールド座標系の始点と終点を求める
+		float x = -kGridHalfWidth + xIndex * kGridEvery;
+		Vector3 start = { x, 0.0f, -kGridHalfWidth };
+		Vector3 end = { x, 0.0f, +kGridHalfWidth };
+
+		start = Transform(start, viewProjectionMatrix);
+		start = Transform(start, viewportMatrix);
+
+		end = Transform(end, viewProjectionMatrix);
+		end = Transform(end, viewportMatrix);
+
+		// 変換した座標を使って表示。色は薄い灰色,原点は黒
+		uint32_t color = (fabsf(x) < 0.001f) ? 0x000000FF : 0xAAAAAAFF; // 原点は黒
+
+		Novice::DrawLine(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(end.x), static_cast<int>(end.y), color);
+	}
+
+	// 左から右に引く
+	for (uint32_t zIndex = 0; zIndex <= kSubdivision; ++zIndex) {
+		// 上の情報を使いワールド座標系の始点と終点を求める
+		float z = -kGridHalfWidth + zIndex * kGridEvery;
+		Vector3 start = { -kGridHalfWidth, 0.0f, z };
+		Vector3 end = { +kGridHalfWidth, 0.0f, z };
+
+		start = Transform(start, viewProjectionMatrix);
+		start = Transform(start, viewportMatrix);
+
+		end = Transform(end, viewProjectionMatrix);
+		end = Transform(end, viewportMatrix);
+
+		uint32_t color = (fabsf(z) < 0.001f) ? 0x000000FF : 0xAAAAAAFF; // 原点は黒
+
+		Novice::DrawLine(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(end.x), static_cast<int>(end.y), color);
+	}
+}
+
+
+// ビューポート行列を作る（左上原点で高さは反転）
+Matrix4x4 viewportMatrix = MakeViewPortMatrix(
+	0,               // left
+	0,               // top
+	(float)windowWidth,   // width
+	(float)windowHeight,  // height
+	0.0f,            // minDepth
+	1.0f             // maxDepth
+);
 
 
 Matrix4x4 MakeAffineMatrix(Vector3 scale, Vector3 rotate, Vector3 translate) {
@@ -313,54 +378,6 @@ void MatrixScreenPrintf(int x, int y, const Matrix4x4& matrix, const char* label
 
 }
 
-
-// Gridを描画
-void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix) {
-
-	// Gridの半分の幅
-	const float kGridHalfWidth = 2.0f;
-	// 分割数
-	const uint32_t kSubdivision = 10;
-	// 1つ分の長さ
-	const float kGridEvery = (kGridHalfWidth * 2.0f) / float(kSubdivision);
-	// 奥から手前に引く
-	for (uint32_t xIndex = 0; xIndex <= kSubdivision; ++xIndex) {
-
-		// 上の情報を使いワールド座標系の始点と終点を求める
-		float x = -kGridHalfWidth + xIndex * kGridEvery;
-		Vector3 start = { x, 0.0f, -kGridHalfWidth };
-		Vector3 end = { x, 0.0f, +kGridHalfWidth };
-
-		start = Transform(start, viewProjectionMatrix);
-		start = Transform(start, viewportMatrix);
-
-		end = Transform(end, viewProjectionMatrix);
-		end = Transform(end, viewportMatrix);
-
-		// 変換した座標を使って表示。色は薄い灰色,原点は黒
-		uint32_t color = (fabsf(x) < 0.001f) ? 0x000000FF : 0xAAAAAAFF; // 原点は黒
-
-		Novice::DrawLine(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(end.x), static_cast<int>(end.y), color);
-	}
-
-	// 左から右に引く
-	for (uint32_t zIndex = 0; zIndex <= kSubdivision; ++zIndex) {
-		// 上の情報を使いワールド座標系の始点と終点を求める
-		float z = -kGridHalfWidth + zIndex * kGridEvery;
-		Vector3 start = { -kGridHalfWidth, 0.0f, z };
-		Vector3 end = { +kGridHalfWidth, 0.0f, z };
-
-		start = Transform(start, viewProjectionMatrix);
-		start = Transform(start, viewportMatrix);
-
-		end = Transform(end, viewProjectionMatrix);
-		end = Transform(end, viewportMatrix);
-
-		uint32_t color = (fabsf(z) < 0.001f) ? 0x000000FF : 0xAAAAAAFF; // 原点は黒
-
-		Novice::DrawLine(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(end.x), static_cast<int>(end.y), color);
-	}
-}
 
 
 // Windowsアプリでのエントリーポイント(main関数)
