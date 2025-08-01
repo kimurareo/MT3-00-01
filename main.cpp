@@ -139,6 +139,58 @@ Matrix4x4 Inverse(const Matrix4x4& m) {
 	return result;
 }
 
+// 透視投影行列
+Matrix4x4 MakePerspectiFovMatrix(float fovY, float aspectRatio, float nearClip, float farClip) {
+
+	Matrix4x4 result = {};
+
+	float f = 1.0f / tanf(fovY * 0.5f);
+
+	result.m[0][0] = f / aspectRatio;
+	result.m[1][1] = f;
+	result.m[2][2] = farClip / (farClip - nearClip);
+	result.m[2][3] = 1.0f;
+	result.m[3][2] = (-nearClip * farClip) / (farClip - nearClip);
+	result.m[3][3] = 0.0f;
+
+	return result;
+
+}
+
+// 正射影行列
+Matrix4x4 MakeOrthographicMatrix(float left, float top, float right, float bottom, float nearClip, float farClip) {
+
+	Matrix4x4 result = {};
+
+	result.m[0][0] = 2.0f / (right - left);
+	result.m[1][1] = 2.0f / (top - bottom);
+	result.m[2][2] = 1.0f / (farClip - nearClip);
+	result.m[3][0] = (left + right) / (left - right);
+	result.m[3][1] = (top + bottom) / (bottom - top);
+	result.m[3][2] = nearClip / (nearClip - farClip);
+	result.m[3][3] = 1.0f;
+
+	return result;
+}
+
+// ビューポート変換行列
+Matrix4x4 MakeViewPortMatrix(float left, float top, float width, float height, float minDepth, float maxDepth) {
+
+	Matrix4x4 result = {};
+
+	result.m[0][0] = width / 2.0f;
+	result.m[1][1] = -height / 2.0f;  // Y軸の反転に注意
+	result.m[2][2] = maxDepth - minDepth;
+	result.m[3][0] = left + width / 2.0f;
+	result.m[3][1] = top + height / 2.0f;
+	result.m[3][2] = minDepth;
+	result.m[3][3] = 1.0f;
+
+	return result;
+
+}
+
+ 
 
 static const int kColumWidth = 60;
 static const int kRowHeight = 20;
@@ -179,7 +231,36 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	// 宣言と初期化
 	//==============================================================
 	
-	
+	const int windowWidth = 1280;
+	const int windowHeight = 720;
+
+
+	// カメラの位置
+	Vector3 cameraPosition = { 0.0f, 0.0f, -5.0f }; // 例えばZ方向に引いた位置
+
+	// カメラの回転（未使用ならゼロでOK）
+	Vector3 cameraRotate = { 0.0f, 0.0f, 0.0f };
+
+	// スケーリングは1（カメラにはスケーリング不要）
+	Vector3 scale = { 1.0f, 1.0f, 1.0f };
+
+	// カメラ行列（ワールド空間上でのカメラの変換）
+	Matrix4x4 cameraMatrix = MakeAffineMatrix(scale, cameraRotate, cameraPosition);
+
+	// ビュー行列（カメラ行列の逆行列）
+	Matrix4x4 viewMatrix = Inverse(cameraMatrix);
+
+	float fovY = 0.45f;                              // 縦方向の視野角（ラジアン）
+	float aspect = float(windowWidth) / float(windowHeight);  // アスペクト比
+	float nearClip = 0.1f;                           // ニアクリップ面
+	float farClip = 100.0f;                          // ファークリップ面
+
+	Matrix4x4 projectionMatrix = MakePerspectiFovMatrix(fovY, aspect, nearClip, farClip);
+
+	// 回転と移動（WS/ADキー用）
+	Vector3 rotate{};
+	Vector3 translate{};
+
 	// ウィンドウの×ボタンが押されるまでループ
 	while (Novice::ProcessMessage() == 0) {
 		// フレームの開始
@@ -192,15 +273,21 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		///
 		/// ↓更新処理ここから
 		///
-		// 回転と移動（WS/ADキー用）
-		Vector3 rotate{};
-		Vector3 translate{};
+		/// 
+		// Z軸方向に前進・後退（W/Sキー）
+		if (keys[DIK_W]) translate.z += 0.1f;
+		if (keys[DIK_S]) translate.z -= 0.1f;
+		if (keys[DIK_A]) translate.x -= 0.1f;
+		if (keys[DIK_D]) translate.x += 0.1f;
+
+		rotate.y += 0.05f;
+		
 
 		// 各種行列の構成
 		Matrix4x4 worldMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, rotate, translate);
-		Matrix4x4 cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }, cameraPosition);
-		Matrix4x4 viewMatrix = Inverse(cameraMatrix);
-		Matrix4x4 projectionMatrix = MakePerspectiFovMatrix(0.45f, float(windowWidth) / float(windowHeight), 0.1f, 100.0f);
+		cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }, cameraPosition);
+		viewMatrix = Inverse(cameraMatrix);
+		projectionMatrix = MakePerspectiFovMatrix(0.45f, float(windowWidth) / float(windowHeight), 0.1f, 100.0f);
 
 		Matrix4x4 worldViewProjectionMatrix = Multiply(worldMatrix, Multiply(viewMatrix, projectionMatrix));
 		Matrix4x4 viewportMatrix = MakeViewPortMatrix(0, 0, float(windowWidth), float(windowHeight), 0.0f, 1.0f);
@@ -218,17 +305,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 			screenVertices[i] = Transform(ndcVertex, viewportMatrix);
 		}
 
-		// 三角形描画
-		Novice::DrawTriangle(
-			int(screenVertices[0].x), int(screenVertices[0].y),
-			int(screenVertices[1].x), int(screenVertices[1].y),
-			int(screenVertices[2].x), int(screenVertices[2].y),
-			RED, kFillModeSolid
-		);
+		
 
-		
-		
-		// 作った関数に数値を代入する
+
 		
 		///
 		/// ↑更新処理ここまで
@@ -240,6 +319,14 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
 		// 計算した数値を関数で表示する
 	
+		// 三角形描画
+		Novice::DrawTriangle(
+			int(screenVertices[0].x), int(screenVertices[0].y),
+			int(screenVertices[1].x), int(screenVertices[1].y),
+			int(screenVertices[2].x), int(screenVertices[2].y),
+			RED, kFillModeSolid
+		);
+
 
 
 		///
